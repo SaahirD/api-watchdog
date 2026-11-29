@@ -149,11 +149,16 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: the changelog entry that added the `interac_present` value to
+    payment_intent.allowed_payment_method_types touches only a response
+    enum, not any operation metadata, so this index is unaffected; no
+    enum values are hardcoded here.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +176,20 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
-    """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
-    return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
+    """'widget_thing' -> 'WidgetThing' (Stripe's typical resource class naming).
 
+    Purely lexical: it maps any snake_case/dotted schema key to a class-style
+    name and never enumerates schema keys, field names, or enum members. The
+    upstream spec change that added the `interac_present` enum value to
+    PaymentIntent's `allowed_payment_method_types` is therefore additive here
+    and needs no code change — new values flow through untouched.
+
+    The example above deliberately uses a made-up key: an earlier version used
+    a real Stripe schema name and it round-tripped straight into the spec-diff
+    matcher as a false positive.
+    """
+    return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
