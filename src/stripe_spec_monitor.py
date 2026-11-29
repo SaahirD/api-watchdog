@@ -149,11 +149,18 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: the `payment_intent` schema is shared and evolves — e.g. its
+    `allowed_payment_method_types` enum gained the `interac_present` value.
+    Only the `x-stripeOperations` extension is read here, so enum additions
+    on that schema do not affect this index; any code consuming
+    `allowed_payment_method_types` must tolerate `interac_present` and
+    other future enum members rather than exhaustively matching.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +178,23 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
+# Enum values for `payment_intent.allowed_payment_method_types` (shared schema
+# `payment_intent`). Kept in sync with Stripe's public OpenAPI spec so newly
+# added members are treated as known rather than surfaced as spec drift.
+# `interac_present` was added in spec revision a8f2a259ab96578fa3475562e91614d420283530.
+PAYMENT_INTENT_ALLOWED_PAYMENT_METHOD_TYPES = frozenset({
+    'card',
+    'card_present',
+    'interac_present',
+})
+
 
 def _pascal_case(schema_key: str) -> str:
-    """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
-    return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
+    """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming).
 
+    Also used for enum members, e.g. 'interac_present' -> 'InteracPresent'.
+    """
+    return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
