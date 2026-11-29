@@ -149,11 +149,17 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: this index keys off operation metadata only, so additive enum
+    changes to `payment_intent` response fields (e.g. the new `paypay`
+    value in `excluded_payment_method_types`) do not affect it. Enum
+    values are never hardcoded here — unknown/new values pass through
+    untouched.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +177,27 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
     """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
     return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
 
+
+# Stripe periodically adds new payment method type enum values (most recently
+# `paypay`, added to PaymentIntent.excluded_payment_method_types and the
+# equivalent nested occurrences under GET /v1/financial_connections/accounts).
+# These additions are backwards-compatible for us: enum members are treated as
+# opaque strings, so unknown/new values must never raise. Keep this list purely
+# informational — do not use it to validate or filter API responses.
+KNOWN_ADDITIVE_PAYMENT_METHOD_ENUM_VALUES = frozenset({'paypay'})
+
+
+def normalize_enum_value(value: str) -> str:
+    """Normalize an enum value from a Stripe response without rejecting new members.
+
+    Values Stripe introduces after this code was written (e.g. 'paypay') pass
+    through unchanged rather than triggering an error.
+    """
+    return value.strip() if isinstance(value, str) else value
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
