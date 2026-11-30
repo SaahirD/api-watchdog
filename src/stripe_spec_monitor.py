@@ -149,11 +149,16 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: this index keys off operation/path metadata only, so purely
+    additive enum changes inside the `payment_intent` schema (such as the
+    new `paypay` value in `excluded_payment_method_types`) do not affect
+    it; no enum values are enumerated or validated here.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +176,20 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
     """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
     return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
 
+
+# Stripe spec change: the `payment_intent` schema's
+# `excluded_payment_method_types[]` enum gained a new member, `paypay`.
+# This is an additive, forward-compatible enum change: callers must treat
+# unknown/new payment method type strings as valid rather than rejecting them.
+# Listed here so monitoring/validation code stays in sync with the spec; it is
+# intentionally not exhaustive-match enforced anywhere.
+KNOWN_PAYMENT_INTENT_EXCLUDED_PAYMENT_METHOD_TYPE_ADDITIONS = (
+    'paypay',
+)
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
