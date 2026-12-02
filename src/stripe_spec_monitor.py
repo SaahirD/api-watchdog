@@ -149,11 +149,20 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: only the `x-stripeOperations` entries of a schema are read here.
+    Additive enum changes inside the `payment_intent` schema's own
+    properties (for example the new `interac_present` value in
+    `allowed_payment_method_types`, which also surfaces via nested
+    `setup_error.payment_intent` references on responses such as
+    POST /v1/financial_connections/accounts/{account}/refresh) do not
+    change this verb/path mapping and require no handling here — enum
+    values are never validated or enumerated by this index.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +180,13 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
     """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
+    # Note: this helper only maps schema keys to class names; it is unaffected by
+    # additive enum changes such as the new `interac_present` value added to
+    # payment_intent.allowed_payment_method_types. Enum values are treated as
+    # opaque strings elsewhere, so no mapping update is required here.
     return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
-
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
