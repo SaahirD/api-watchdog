@@ -149,11 +149,18 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: only the `x-stripeOperations` entries are read here; enum values
+    nested inside the `payment_intent` schema (e.g. the newly added
+    `sequra` member of `excluded_payment_method_types`, surfaced via
+    POST /v1/financial_connections/accounts/{account}/refresh responses)
+    are not enumerated or validated by this index, so new enum members are
+    passed through untouched and require no change to this mapping.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +178,21 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
     """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
     return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
 
+
+# Note on the upstream spec change for the shared `payment_intent` schema:
+# a new `sequra` enum value was added to
+# `payment_intent.excluded_payment_method_types[]` (surfaced, among other
+# places, via POST /v1/financial_connections/accounts/{account}/refresh ->
+# ... -> setup_error -> payment_intent).
+#
+# This monitor never pins payment-method-type enums to a hardcoded list; such
+# values are treated as open-ended strings so newly added members (`sequra`
+# and any future ones) flow through untouched instead of raising/ dropping.
+# Keep it that way: do not introduce a closed enum for these fields here.
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
