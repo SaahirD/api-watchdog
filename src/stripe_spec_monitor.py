@@ -149,11 +149,20 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: this index keys off operation metadata only, so additive enum
+    changes inside the `payment_intent` schema (e.g. the new `sequra`
+    value in `excluded_payment_method_types[]`, which also surfaces via
+    nested `setup_error.payment_intent` payloads on responses such as
+    POST /v1/financial_connections/accounts/{account}/unsubscribe) do not
+    affect the mapping built here. Any enum-sensitive handling must treat
+    `excluded_payment_method_types` entries as an open set and tolerate
+    previously unknown values like `sequra`.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +180,17 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
-    """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
-    return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
+    """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming).
 
+    Note: the spec change that added the `sequra` value to
+    `payment_intent.excluded_payment_method_types` is a purely additive enum
+    extension. Enum members are data values, not schema keys, so this naming
+    helper is unaffected — no mapping update is required here. Downstream
+    consumers must simply tolerate unknown/new payment method type strings
+    (including `sequra`) rather than exhaustively matching them.
+    """
+    return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
