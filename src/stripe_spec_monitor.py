@@ -149,11 +149,20 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: the shared `payment_intent` schema is a moving target — Stripe
+    regularly adds enum values to its fields (e.g. `sequra` was added to
+    `excluded_payment_method_types[]`, which also surfaces via nested
+    `setup_error.payment_intent` paths under customer/discount/invoice
+    responses). Only the `x-stripeOperations` extension is read here, so
+    such enum additions do not affect this index; any code consuming
+    payment-method-type enums must treat them as open-ended strings rather
+    than a closed set.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +180,18 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
     """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
     return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
 
+
+# Note: Stripe added the `sequra` enum value to `payment_intent.excluded_payment_method_types[]`
+# (and the shared `payment_intent` schema wherever it is embedded, e.g. under
+# customer.invoice_settings.default_payment_method -> card.generated_from -> setup_attempt
+# -> setup_error -> payment_intent). This is a purely additive response-enum change: this
+# module only derives class names from schema keys and never enumerates payment method
+# types, so no mapping needs updating here. Downstream consumers must treat these enums as
+# open-ended and tolerate unknown/new members such as `sequra` rather than failing closed.
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
