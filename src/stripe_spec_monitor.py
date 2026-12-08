@@ -149,11 +149,24 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: only the `x-stripeOperations` entries (verb + path + method_name)
+    are read here; the rest of the `payment_intent` schema is ignored. Enum
+    growth inside that schema — e.g. the new `card_present` value added to
+    `payment_intent.allowed_payment_method_types[]`, surfaced in GET
+    /v1/invoiceitems responses via
+    data[].customer.invoice_settings.default_payment_method.card
+    .generated_from.setup_attempt.setup_error.payment_intent (and the
+    equivalent paths under data[].discounts[].customer and
+    data[].invoice.account_tax_ids[].customer) — is purely additive and
+    does not affect this index. Downstream consumers must treat these
+    payment-method-type enums as open sets and tolerate unknown values
+    rather than matching an exhaustive list.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +184,14 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
     """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
+    # Note: the upstream spec change here is purely additive — a new
+    # `card_present` value in the `payment_intent.allowed_payment_method_types`
+    # response enum. This helper only maps schema keys to class names and is
+    # unaffected; enum values are never narrowed or validated here, so newly
+    # added values pass through untouched.
     return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
-
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
