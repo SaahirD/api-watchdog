@@ -149,11 +149,20 @@ def _fetch_spec(sha: str) -> Optional[dict]:
 def _build_operation_index(spec: dict) -> dict:
     """
     Map (http_verb_lowercase, path) -> {'resource': schema_key, 'method_name': ...}
-    using Stripe's `x-stripeOperations` vendor extension on component
+using Stripe's `x-stripeOperations` vendor extension on component
     schemas — verified directly against a real spec3.sdk.json fetch:
     components.schemas.payment_intent.x-stripeOperations includes e.g.
     {"method_name": "capture", "method_on": "service", "operation": "post",
      "path": "/v1/payment_intents/{intent}/capture", ...}.
+
+    Note: only the operation list on each schema is read here. Additive
+    response-enum changes to the shared `payment_intent` schema (for
+    example the new `card_present` member of
+    `allowed_payment_method_types[]`, surfaced on POST /v1/invoiceitems
+    via customer -> invoice_settings.default_payment_method ->
+    card.generated_from.setup_attempt.setup_error.payment_intent) do not
+    alter this mapping. Enum values are treated as open/extensible, so
+    unknown members must never be rejected by downstream consumers.
 
     This is Stripe's own internal codegen convention (confirmed present,
     not officially documented as a stable contract) — treat symbol
@@ -171,11 +180,16 @@ def _build_operation_index(spec: dict) -> dict:
                 index[(verb, path)] = {'resource': resource_key, 'method_name': method_name}
     return index
 
-
 def _pascal_case(schema_key: str) -> str:
-    """'payment_intent' -> 'PaymentIntent' (Stripe's typical resource class naming)."""
-    return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
+    """'some_resource_key' -> 'SomeResourceKey' (Stripe's typical resource class naming).
 
+    Purely a string transformation: it never validates the key against a fixed
+    set of known Stripe schemas or enum values. Additive spec changes — such as
+    the new `card_present` value in `payment_intent.allowed_payment_method_types`
+    — therefore require no change here, and unknown values are passed through
+    rather than rejected.
+    """
+    return ''.join(part.capitalize() for part in re.split(r'[_.]', schema_key) if part)
 
 # Deliberately not a real Stripe field name in the docstring example below
 # — an earlier version used a real one and it round-tripped straight into
